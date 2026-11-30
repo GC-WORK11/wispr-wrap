@@ -28,8 +28,11 @@ rm -rf "$PROFILE"
 cp tests/composertest.html web/composertest.html
 
 TMPHOME="$(mktemp -d)"
-# injection tools deliberately unfindable: sends must degrade honestly
-HOME="$TMPHOME" WF_PORT="$PORT" PATH=/nonexistent python3 server/wfd.py >/tmp/wf-composer-daemon.log 2>&1 &
+PY="$(command -v python3)"
+# injection tools deliberately unfindable: sends must degrade honestly.
+# the python binary is resolved FIRST — POSIX shells apply the assignment
+# before lookup, so PATH=/nonexistent python3 finds nothing at all.
+HOME="$TMPHOME" WF_PORT="$PORT" PATH=/nonexistent "$PY" server/wfd.py >/tmp/wf-composer-daemon.log 2>&1 &
 DAEMON=$!
 
 # result collector: accepts text/plain posts, writes the body to $RESULT
