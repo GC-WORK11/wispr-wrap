@@ -1,0 +1,68 @@
+name: test
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+
+jobs:
+  daemon-contract:
+    # The product is linux-first; ubuntu runs the daemon for real and attacks
+    # the edges that can be honest everywhere: auth, pairing, and missing tools.
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+
+      - name: shell and python syntax
+        run: |
+          bash -n bin/wrap
+          bash -n bin/wf
+          bash -n app/build.sh
+          python -m compileall -q server
+
+      - name: daemon smoke contract
+        run: |
+          set -euo pipefail
+          PY="$(command -v python3)"
+          TMPHOME="$(mktemp -d)"
+          # an empty PATH makes the injection tools honestly absent: the send
+          # path must say so instead of hanging or pretending the words landed.
+          HOME="$TMPHOME" WF_PORT=18741 PATH=/nonexistent "$PY" server/wfd.py >"$TMPHOME/wfd.log" 2>&1 &
+          PID=$!
+          trap 'kill "$PID" 2>/dev/null || true' EXIT
+          for i in $(seq 1 40); do
+            curl -fsS http://127.0.0.1:18741/health >/dev/null 2>&1 && break
+            sleep 0.25
+          done
+          test "$(curl -sS http://127.0.0.1:18741/health)" = ok
+
+          KEY="$(cat "$TMPHOME/.config/wf/key")"
+          test "${#KEY}" -eq 40
+
+          # pair-info is the real pairing payload the phone consumes
+          INFO="$(curl -fsS http://127.0.0.1:18741/pair-info)"
+          KEYLEN="$KEY" INFO="$INFO" python - <<'PY'
+          import json, os
+          info = json.loads(os.environ["INFO"])
+          assert info["port"] == 18741, info
+          assert info["key"] == os.environ["KEYLEN"], info
+          assert len(info["code"]) == 8, info
+          assert info["ips"], info
+          PY
+
+          # wrong pair code is refused
+          CODE="$(curl -sS -o /dev/null -w '%{http_code}' -X POST http://127.0.0.1:18741/pair -H 'Content-Type: application/json' -d '{"code":"wrong"}')"
+          test "$CODE" = 403
+
+          # send without the key is refused
+          CODE="$(curl -sS -o /dev/null -w '%{http_code}' -X POST http://127.0.0.1:18741/send -H 'Content-Type: application/json' -d '{"text":"hello"}')"
+          test "$CODE" = 403
+
+          # send with the key but without injection tools degrades honestly
+          OUT="$(curl -sS -w '\n%{http_code}' -X POST http://127.0.0.1:18741/send -H "Content-Type: application/json" -H "X-WF-Key: $KEY" -d '{"text":"hello"}')"
+          echo "$OUT"
+          echo "$OUT" | grep -q 'cannot type here'
+          echo "$OUT" | tail -1 | grep -q '^503$'
