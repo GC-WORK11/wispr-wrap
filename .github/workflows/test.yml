@@ -79,4 +79,4 @@ jobs:
         with:
           python-version: "3.12"
       - name: composer browser harness
-        run: tests/run-composer-ui.sh 8753
+        run: sh tests/run-composer-ui.sh 8753
