@@ -1,0 +1,7 @@
+# Shell scripts and the python server must keep LF everywhere —
+# bash refuses CRLF outright, and the clone that ships to a linux
+# laptop is the product.
+*.sh        text eol=lf
+bin/wrap    text eol=lf
+bin/wf      text eol=lf
+server/*.py text eol=lf
