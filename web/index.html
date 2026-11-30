@@ -84,7 +84,8 @@
 
   .row { display:flex; align-items:center; gap:10px; width:100%; }
   #box {
-    flex:1; min-width:0; height:44px; background:none; border:none; outline:none;
+    flex:1; min-width:0; height:44px; max-height:132px; background:none; border:none; outline:none;
+    padding:11px 0 9px; resize:none; line-height:1.25; overflow-y:auto;
     font:inherit; font-size:16px; color:#f6f6f6; caret-color:#fff; letter-spacing:.01em;
   }
   #box::placeholder { color:#5a5a5a; }
@@ -127,11 +128,19 @@
     opacity:0; transform:translateY(-4px); transition:opacity .3s, transform .3s;
   }
   .status.show { opacity:1; transform:none; }
+
+  .pairnote {
+    margin:0 0 12px; text-align:center; font-size:11px; letter-spacing:.06em;
+    color:#7d7d7d;
+  }
+  .pairnote a { color:#d8d8d8; text-decoration:none; border-bottom:1px solid #4a4a4a; }
+  .pairnote[hidden] { display:none; }
 </style>
 </head>
 <body>
   <div class="field" id="field" aria-hidden="true"><pre id="f0"></pre><pre id="f1"></pre><pre id="f2"></pre></div>
   <div class="stage" id="stage">
+    <div class="pairnote" id="pairnote" hidden>not paired — <a href="/pair.html">enter the session code</a> printed by wrap start</div>
     <div class="pill off" id="pill">
       <div class="aura"></div>
       <div class="ring"></div>
@@ -147,8 +156,8 @@
             <path d="M12 5v14M5 12h14"/>
           </svg>
         </button>
-        <input id="box" type="text" placeholder="Wispr Wrap" autocomplete="off"
-               autocorrect="off" autocapitalize="sentences" enterkeyhint="send">
+        <textarea id="box" placeholder="Wispr Wrap" autocomplete="off" rows="1"
+                  autocorrect="off" autocapitalize="sentences" enterkeyhint="send"></textarea>
         <input id="file" type="file" accept="image/*,video/*" style="display:none">
         <button class="go" id="go" aria-label="Send to laptop">
           <svg viewBox="0 0 24 24" fill="none" stroke="#050505" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round">
@@ -166,7 +175,8 @@ const box=document.getElementById('box'), go=document.getElementById('go'),
       plus=document.getElementById('plus'), file=document.getElementById('file'),
       attach=document.getElementById('attach'), thumb=document.getElementById('thumb'),
       vthumb=document.getElementById('vthumb'),
-      aname=document.getElementById('aname'), unattach=document.getElementById('unattach');
+      aname=document.getElementById('aname'), unattach=document.getElementById('unattach'),
+      pairnote=document.getElementById('pairnote');
 let toastT, staged=null;
 let bloom=0, charge=0, burstAt=-99;   // ascii field state
 
@@ -175,6 +185,13 @@ const store=(()=>{try{return localStorage}catch(e){return sessionStorage}})();
 const K=new URLSearchParams(location.search).get('k')||store.getItem('wfk')||'';
 if(K){ store.setItem('wfk',K); if(location.search) history.replaceState(null,'','/'); }
 const AUTH={'X-WF-Key':K};
+if(!K) pairnote.hidden=false;
+
+function grow(){
+  box.style.height='44px';
+  box.style.height=Math.min(132,Math.max(44,box.scrollHeight))+'px';
+  measure();
+}
 
 function fmtSize(b){ return b>1048576 ? (b/1048576).toFixed(1)+'MB' : Math.round(b/1024)+'KB'; }
 
@@ -205,15 +222,19 @@ function stageImage(blob,name){
   charge=Math.min(1,charge+.5);
 }
 function clearStaged(){
-  if(staged) URL.revokeObjectURL(staged.url);
+  const url=staged&&staged.url;
   staged=null; pill.classList.remove('has-img');
   thumb.removeAttribute('src'); vthumb.removeAttribute('src'); vthumb.load&&vthumb.load();
+  // release the object URL only after the elements let it go — revoking first
+  // makes the browser console complain about a file it can no longer find
+  if(url) URL.revokeObjectURL(url);
 }
 unattach.onclick=()=>{ clearStaged(); box.focus(); };
 
 async function send(){
   const text=box.value;
-  let into=null, imgOk=false, txtOk=false;
+  if(!staged && !text.trim()){ flash('nothing to send'); box.focus(); return; }
+  let into=null, imgOk=false, txtOk=false, txtErr='';
   if(staged){
     const st=staged; // capture before clear
     flash(st.isVideo?'sending video…':'sending image…');
@@ -236,27 +257,27 @@ async function send(){
     }catch(e){ flash('laptop unreachable — run: wrap start'); }
   }
   if(text.trim()){
-    box.value='';
     try{
       const r=await fetch('/send',{method:'POST',headers:{'Content-Type':'application/json',...AUTH},
         body:JSON.stringify({text,mode:'type'})});
-      if(r.status===403){ flash('unpaired — rescan QR'); try{window.WF&&window.WF.unpair();}catch(_){} return; }
-      txtOk=r.ok;
+      if(r.status===403){ flash('unpaired — pair first'); pairnote.hidden=false; return; }
       const j=await r.json().catch(()=>({}));
-      into=into||j.into;
-    }catch(e){}
+      txtOk=r.ok;
+      if(txtOk){ box.value=''; grow(); into=into||j.into; }
+      else txtErr=j.error||('send failed ('+r.status+')');
+    }catch(e){ txtErr='laptop unreachable'; }
   }
   if(imgOk||txtOk){
     flash('→ '+[imgOk&&'file',txtOk&&'text'].filter(Boolean).join(' + ')+' into '+(into||'laptop'));
     burst();
   }else
-    flash('send failed — run: wrap start');
+    flash(txtErr||'send failed — run: wrap start');
   buzz(); box.focus();
 }
 
 go.onclick=send;
-box.addEventListener('keydown',e=>{ if(e.key==='Enter'){e.preventDefault();send();} });
-box.addEventListener('input',()=>{ charge=Math.min(1,charge+.22); });
+box.addEventListener('keydown',e=>{ if(e.key==='Enter'&&!e.shiftKey){e.preventDefault();send();} });
+box.addEventListener('input',()=>{ charge=Math.min(1,charge+.22); grow(); });
 
 // ---------- dictation ----------
 // Wispr Flow's bubble expands whenever the soft keyboard is up and types into the
@@ -490,7 +511,8 @@ function drawFlower(t,tb,online){
 }
 
 function frame(now){
-  requestAnimationFrame(frame);
+  grow();
+requestAnimationFrame(frame);
   const online=!pill.classList.contains('off'), t=now/1000;
   const active=charge>.04||t-burstAt<2.2||Math.abs((online?1:.42)-bloom)>.01;
   if(document.hidden||!P||now-lastF<(RM.matches?400:active?40:80)) return;
@@ -520,6 +542,7 @@ function fitKb(){
 }
 if(vv){ vv.addEventListener('resize',fitKb); vv.addEventListener('scroll',fitKb); }
 stage.addEventListener('transitionend',measure);
+grow();
 requestAnimationFrame(frame);
 </script>
 </body>
