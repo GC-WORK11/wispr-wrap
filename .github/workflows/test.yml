@@ -80,3 +80,26 @@ jobs:
           python-version: "3.12"
       - name: composer browser harness
         run: sh tests/run-composer-ui.sh 8753
+
+  android-apk:
+    # the phone shell is part of the product — it must build on every push,
+    # not just on the one machine that once had the SDK. ubuntu runners carry
+    # the android sdk preinstalled; the proof is a signed, valid apk.
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: build the apk
+        run: bash app/build.sh
+      - name: prove the artifact is a real apk
+        run: |
+          APK=$(ls app/build/*.apk | head -1)
+          test -f "$APK"
+          BT=$(ls -d "$ANDROID_HOME"/build-tools/* | sort -V | tail -1)
+          "$BT/aapt" dump badging "$APK" | head -5
+          "$BT/aapt" dump badging "$APK" | grep -q "package: name='com.wf.composer'"
+          echo "apk valid: com.wf.composer present"
+      - uses: actions/upload-artifact@v4
+        with:
+          name: wf-composer-apk
+          path: app/build/*.apk
+          retention-days: 14
