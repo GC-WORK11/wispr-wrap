@@ -111,15 +111,35 @@ def type_paste(text):
     threading.Thread(target=job, daemon=True).start()
 
 
+def missing_tools():
+    """Tools the injection path needs that this machine does not have —
+    checked once per call so a later install is picked up without a restart."""
+    import shutil
+    need = ["xdotool", "xclip", "xprop"]
+    return [t for t in need if shutil.which(t) is None]
+
+
 def send_text(text, mode):
     if os.environ.get("WF_NO_LOG_TEXT"):
         print(f"[wfd] {mode}: <{len(text)} chars>", flush=True)
     else:
         print(f"[wfd] {mode}: {text!r}", flush=True)
+    missing = missing_tools()
+    if missing:
+        raise InjectionUnavailable(missing)
     if mode == "paste":
         type_paste(text)
     else:
         type_keystrokes(text)
+
+
+class InjectionUnavailable(Exception):
+    """The injection tools are not on this machine — the message cannot land
+    at any cursor, and the sender deserves to hear that, not silence."""
+
+    def __init__(self, tools):
+        self.tools = tools
+        super().__init__("missing: " + ", ".join(tools))
 
 
 IMG_EXT = {"image/png": "png", "image/jpeg": "jpg", "image/gif": "gif", "image/webp": "webp"}
@@ -280,7 +300,18 @@ class Handler(BaseHTTPRequestHandler):
             except Exception:
                 text, mode = raw.decode("utf-8", "replace"), "type"
             if text:
-                send_text(text, mode)
+                try:
+                    send_text(text, mode)
+                except InjectionUnavailable as e:
+                    out = json.dumps({
+                        "ok": False,
+                        "error": "cannot type here — missing: " + ", ".join(e.tools) +
+                                 " (run `wrap doctor` for the full dependency picture)",
+                    }).encode()
+                    return self._reply(503, out, "application/json")
+                except (OSError, subprocess.SubprocessError) as e:
+                    out = json.dumps({"ok": False, "error": f"injection failed: {e}"}).encode()
+                    return self._reply(503, out, "application/json")
             return self._reply(200, b'{"ok":true,"into":"' +
                                active_window_class().encode() + b'"}', "application/json")
         return self._reply(404, b"nope")
