@@ -124,7 +124,7 @@
   .status {
     position:absolute; left:0; right:0; top:calc(100% + 12px); text-align:center; pointer-events:none;
     font-size:11.5px; letter-spacing:.06em; color:#8c8c8c;
-    white-space:nowrap; overflow:hidden; text-overflow:ellipsis;
+    white-space:normal; overflow-wrap:anywhere;
     opacity:0; transform:translateY(-4px); transition:opacity .3s, transform .3s;
   }
   .status.show { opacity:1; transform:none; }
