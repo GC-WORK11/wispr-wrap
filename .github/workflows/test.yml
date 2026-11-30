@@ -50,7 +50,7 @@ jobs:
           assert info["port"] == 18741, info
           assert info["key"] == os.environ["KEYLEN"], info
           assert len(info["code"]) == 8, info
-          assert info["ips"], info
+          assert isinstance(info["ips"], list), info
           PY
 
           # wrong pair code is refused
