@@ -44,6 +44,9 @@ echo "[4/5] zipalign"
 echo "[5/5] sign"
 KS="$HOME/.android/debug.keystore"
 if [ ! -f "$KS" ]; then
+    # keytool writes no parent directories — on a fresh machine ~/.android
+    # does not exist yet and the first build dies at the last step.
+    mkdir -p "$(dirname "$KS")"
     keytool -genkeypair -v -keystore "$KS" -storepass android -keypass android \
         -alias androiddebugkey -keyalg RSA -keysize 2048 -validity 10950 \
         -dname "CN=Android Debug,O=Android,C=US" -noprompt
