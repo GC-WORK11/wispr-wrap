@@ -66,3 +66,17 @@ jobs:
           echo "$OUT"
           echo "$OUT" | grep -q 'cannot type here'
           echo "$OUT" | tail -1 | grep -q '^503$'
+
+  composer-ui:
+    # The composer is the entire user-facing surface: pairing truth, send
+    # honesty, draft handling. The daemon contract proves the API; only a
+    # real browser proves what a thumb meets. ubuntu runners carry
+    # google-chrome preinstalled.
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - name: composer browser harness
+        run: sh tests/run-composer-ui.sh 8753

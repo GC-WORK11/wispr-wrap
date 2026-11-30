@@ -1,0 +1,87 @@
+<!doctype html>
+<!-- composertest — drives the real composer in an iframe against the real
+     daemon. Query params: k=<pairing key> rc=<result collector url>.
+     Posts {pass,errs,steps} as text/plain JSON to the collector. -->
+<html><head><meta charset="utf-8"><title>composer selftest</title></head><body>
+<div id="result">RUNNING</div>
+<iframe id="fr" style="width:390px;height:720px;border:0"></iframe>
+<script>
+const q = new URLSearchParams(location.search);
+const KEY = q.get('k') || '';
+const RC = q.get('rc') || '';
+document.getElementById('fr').src = '/index.html?k=' + encodeURIComponent(KEY);
+const win = document.getElementById('fr').contentWindow;
+const errs = [], steps = [];
+const logEl = document.body.appendChild(document.createElement('pre'));
+const log = m => { steps.push(m); logEl.textContent += m + '\n'; };
+win.addEventListener('error', e => errs.push('iframe: ' + e.message));
+win.addEventListener('unhandledrejection', e => errs.push('iframe reject: ' + (e.reason && e.reason.message || e.reason)));
+const sleep = ms => new Promise(r => setTimeout(r, ms));
+async function until(fn, what, ms = 10000) {
+  const t0 = Date.now();
+  while (Date.now() - t0 < ms) { const v = fn(); if (v) return v; await sleep(60); }
+  throw new Error('timeout waiting for ' + what);
+}
+const $ = id => win.document.getElementById(id);
+
+async function main() {
+  await until(() => win.document.readyState === 'complete' && $('box'), 'app boot');
+  log('composer booted');
+
+  /* count daemon calls the composer makes */
+  let sendPosts = 0;
+  const of = win.fetch.bind(win);
+  win.fetch = (u, o) => {
+    if (typeof u === 'string' && u.includes('/send') && o && o.method === 'POST') sendPosts++;
+    return of(u, o);
+  };
+
+  /* paired: the pairnote stays hidden when a key rides the url */
+  await sleep(400);
+  if (!$('pairnote').hidden) throw new Error('pairnote visible despite key');
+  log('paired boot: no pairnote');
+
+  /* empty send is refused locally — no daemon call, honest flash */
+  $('box').value = '';
+  $('go').click();
+  await until(() => /nothing to send/.test(($('toast') || {}).textContent || ''), 'empty-send flash');
+  if (sendPosts !== 0) throw new Error('empty send hit the daemon: ' + sendPosts);
+  log('empty send refused locally, no daemon call');
+
+  /* multiline draft grows the textarea */
+  $('box').value = 'one\ntwo\nthree\nfour';
+  $('box').dispatchEvent(new win.Event('input', { bubbles: true }));
+  await sleep(150);
+  const h = $('box').offsetHeight;
+  if (h < 60) throw new Error('textarea did not grow: ' + h);
+  log('textarea grows with multiline draft: ' + h + 'px');
+
+  /* a real send surfaces the daemon answer honestly — on a toolless host
+     that is the 503 "cannot type here", never silence, never fake success */
+  $('box').value = 'honest probe';
+  $('box').dispatchEvent(new win.Event('input', { bubbles: true }));
+  $('go').click();
+  await until(() => {
+    const t = ($('toast') || {}).textContent || '';
+    return /cannot type here|sent|Typed/i.test(t);
+  }, 'send outcome toast', 15000);
+  if (sendPosts !== 1) throw new Error('expected exactly 1 send post, got ' + sendPosts);
+  const toastText = $('toast').textContent;
+  log('send outcome surfaced honestly: ' + toastText.slice(0, 60));
+
+  /* toast css wraps long remediation text instead of ellipsis-clipping it */
+  const cs = win.getComputedStyle($('toast'));
+  if (cs.whiteSpace === 'nowrap') throw new Error('toast cannot wrap: white-space nowrap');
+  log('toast wraps long truth');
+
+  finish(errs.length === 0, errs);
+}
+function finish(pass, errs) {
+  const out = { pass, errs, steps };
+  document.getElementById('result').textContent = pass ? 'COMPOSER PASS' : 'COMPOSER FAIL';
+  fetch(RC, { method: 'POST', headers: { 'Content-Type': 'text/plain' },
+              body: JSON.stringify(out) }).catch(() => {});
+}
+main().catch(e => { errs.push(e.message); log('FAIL ' + e.message); finish(false, errs); });
+</script>
+</body></html>
