@@ -23,7 +23,7 @@ rm -rf "$B"; mkdir -p "$B/gen" "$B/classes" "$B/dex"
 
 echo "[1/5] aapt2 compile+link"
 mkdir -p "$ROOT/assets"
-cp "$ROOT/../web/pair.html" "$ROOT/assets/" 2>/dev/null || true
+cp "$ROOT/../web/pair.html" "$ROOT/assets/" || { echo "web/pair.html missing — the manual pairing path would ship dead" >&2; exit 1; }
 "$BT/aapt2" compile --dir "$ROOT/res" -o "$B/res.zip"
 "$BT/aapt2" link -o "$B/app.apk" -I "$AJAR" \
     --manifest "$ROOT/AndroidManifest.xml" "$B/res.zip" --java "$B/gen" \
