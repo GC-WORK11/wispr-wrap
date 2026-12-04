@@ -142,6 +142,13 @@
     color:#4a4a4a; white-space:nowrap; overflow:hidden; text-overflow:ellipsis;
   }
   .targetline[hidden] { display:none; }
+
+  /* reduced motion: the instrument holds still — state moves to words only */
+  @media (prefers-reduced-motion: reduce) {
+    .ring::before { animation:none; opacity:.5; }
+    .aura { animation:none; opacity:.35; }
+    .status { transition:none; }
+  }
 </style>
 </head>
 <body>
@@ -278,6 +285,7 @@ async function send(){
   }
   window.WF_LAST_SEND={imgOk,txtOk,into};
   if(imgOk||txtOk){
+    noteSend();
     flash('→ '+[imgOk&&'file',txtOk&&'text'].filter(Boolean).join(' + ')+' into '+(into||'laptop'));
     burst();
     ping();   // the target line re-reads the focus truth on every send
@@ -344,16 +352,68 @@ function setTarget(cls,title){
   targetline.hidden=false;
 }
 
+// ---------- the teaching layer: the surface teaches, then trusts ----------
+// §1.3 — the placeholder stops saying the product's name and becomes the manual,
+// rotating on each focus (never mid-typing, so it never costs the learned user)
+const PHRASES=[
+  'say it — it\'ll type over there',
+  'dictate with wispr, or type — both land on the laptop',
+  'paste an image — it copies over too',
+];
+let phi=0;
+box.addEventListener('focus',()=>{ phi=(phi+1)%PHRASES.length; box.placeholder=PHRASES[phi]; });
+box.placeholder=PHRASES[0];
+
+// §1.2 — the link state in words, until learned. after 5 successful sends the
+// user reads the flower fluently and the words get out of the way.
+const sendsDone=()=>{ try{ return +(store.getItem('wf-sends')||0); }catch(e){ return 0; } };
+const noteSend=()=>{ try{ store.setItem('wf-sends',String(sendsDone()+1)); }catch(e){} };
+let offline=false, offlineMsgT=null;
+function renderOffline(){
+  if(!offline) return;
+  toast.textContent = sendsDone()>=5 ? 'laptop not reachable'
+    : 'laptop not reachable — is wrap running? the flower dims while it\'s away';
+  toast.classList.add('show');
+}
+// flash() owns the toast briefly; when its timer ends the persistent truth returns
+const _flash=flash;
+flash=function(msg){
+  _flash(msg);
+  clearTimeout(offlineMsgT);
+  offlineMsgT=setTimeout(()=>{ if(offline){ toast.classList.add('show'); renderOffline(); } },1900);
+};
+
 async function ping(){
   try{
     const r=await fetch('/health',{cache:'no-store'});
     const j=await r.json().catch(()=>({}));
+    const wasOff=offline;
+    offline=false;
     pill.classList.remove('off');
     setTarget(j.into,j.title);
+    if(wasOff) flash('reconnected — the flower noticed first');
   }
-  catch(e){ pill.classList.add('off'); setTarget(null); }
+  catch(e){
+    offline=true;
+    pill.classList.add('off');
+    setTarget(null);
+    renderOffline();
+  }
 }
 ping(); setInterval(ping,3000);
+
+// §1.1 — the welcome whisper: taught once, then never again
+if(!store.getItem('wf-seen')){
+  const whisper=()=>{
+    toast.textContent='this page types on your laptop — whatever you send here lands wherever the cursor is blinking there.';
+    toast.classList.add('show');
+    setTimeout(()=>{
+      toast.classList.remove('show');
+      try{ store.setItem('wf-seen','1'); }catch(e){}
+    },6000);
+  };
+  if(matchMedia('(prefers-reduced-motion: reduce)').matches){ whisper(); } else { setTimeout(whisper,300); }
+}
 window.addEventListener('load',()=>{
   box.focus();
   setTimeout(armDictation,1100);   // let the flower bloom first, then summon the keyboard + wispr
@@ -369,7 +429,7 @@ const DASH=cc('-'), UND=cc('_'), SL=cc('/'), BS=cc('\\'), PIPE=cc('|'), DOT=cc('
       PLUS=cc('+'), STAR=cc('*'), AT=cc('@'), HASH=cc('#'), OO=cc('o'), SP=32;
 const dec=new TextDecoder(), NF=8, LF=[], LB=[], G={x:0,y:0,m:1};
 for(let k=0;k<NF;k++){ LF.push(.84+.22*hash(k,3)); LB.push(.8+.22*hash(k,9)); }
-let cols=0, rows=0, cw=6, lh=11, stride=1, bufs=[], tmpl=null, stars=[], P=null, lastF=0, PQ=0;
+let cols=0, rows=0, cw=6, lh=11, stride=1, bufs=[], tmpl=null, stars=[], P=null, lastF=0, PQ=0, rmDrawn=null;
 
 function hash(x,y){
   let h=(Math.imul(x|0,374761393)+Math.imul(y|0,668265263))|0;
@@ -539,12 +599,23 @@ function drawFlower(t,tb,online){
 function frame(now){
   grow();
 requestAnimationFrame(frame);
-  const online=!pill.classList.contains('off'), t=now/1000;
+  const online=!pill.classList.contains('off');
+  let t=now/1000;
   const active=charge>.04||t-burstAt<2.2||Math.abs((online?1:.42)-bloom)>.01;
   if(document.hidden||!P||now-lastF<(RM.matches?400:active?40:80)) return;
   const dt=Math.min(.1,(now-lastF)/1000); lastF=now;
-  bloom+=((online?1:.42)-bloom)*(1-Math.exp(-dt*1.6));
-  charge*=Math.exp(-dt*.9);
+  if(RM.matches){
+    // one static fully-bloomed (or dimmed) frame per state — nothing travels,
+    // nothing twinkles; the status words carry what happens next
+    bloom=online?1:.42; charge=0;
+    if(rmDrawn===online) return;
+    rmDrawn=online;
+    t=10;   // a frozen moment — same frame every time
+  }
+  else{
+    bloom+=((online?1:.42)-bloom)*(1-Math.exp(-dt*1.6));
+    charge*=Math.exp(-dt*.9);
+  }
   const tb=t-burstAt;
   for(const b of bufs) b.set(tmpl);
   drawStars(t); drawAura(t,tb,online); drawFlower(t,tb,online);
