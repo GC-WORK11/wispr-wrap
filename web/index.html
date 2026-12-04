@@ -135,12 +135,20 @@
   }
   .pairnote a { color:#d8d8d8; text-decoration:none; border-bottom:1px solid #4a4a4a; }
   .pairnote[hidden] { display:none; }
+
+  /* target line — the glass pipe: where your words will land, always visible */
+  .targetline {
+    margin:0 0 10px; text-align:right; font-size:10.5px; letter-spacing:.05em;
+    color:#4a4a4a; white-space:nowrap; overflow:hidden; text-overflow:ellipsis;
+  }
+  .targetline[hidden] { display:none; }
 </style>
 </head>
 <body>
   <div class="field" id="field" aria-hidden="true"><pre id="f0"></pre><pre id="f1"></pre><pre id="f2"></pre></div>
   <div class="stage" id="stage">
     <div class="pairnote" id="pairnote" hidden>not paired — <a href="/pair.html">enter the session code</a> printed by wrap start</div>
+    <div class="targetline" id="targetline" hidden></div>
     <div class="pill off" id="pill">
       <div class="aura"></div>
       <div class="ring"></div>
@@ -176,7 +184,8 @@ const box=document.getElementById('box'), go=document.getElementById('go'),
       attach=document.getElementById('attach'), thumb=document.getElementById('thumb'),
       vthumb=document.getElementById('vthumb'),
       aname=document.getElementById('aname'), unattach=document.getElementById('unattach'),
-      pairnote=document.getElementById('pairnote');
+      pairnote=document.getElementById('pairnote'),
+      targetline=document.getElementById('targetline');
 let toastT, staged=null;
 let bloom=0, charge=0, burstAt=-99;   // ascii field state
 
@@ -267,9 +276,11 @@ async function send(){
       else txtErr=j.error||('send failed ('+r.status+')');
     }catch(e){ txtErr='laptop unreachable'; }
   }
+  window.WF_LAST_SEND={imgOk,txtOk,into};
   if(imgOk||txtOk){
     flash('→ '+[imgOk&&'file',txtOk&&'text'].filter(Boolean).join(' + ')+' into '+(into||'laptop'));
     burst();
+    ping();   // the target line re-reads the focus truth on every send
   }else
     flash(txtErr||'send failed — run: wrap start');
   buzz(); box.focus();
@@ -323,9 +334,24 @@ document.addEventListener('paste',e=>{
   }
 });
 
+function setTarget(cls,title){
+  cls=(cls||'').trim(); title=(title||'').trim();
+  // the window title usually already carries the app name — don't say it twice
+  const what = title && cls && title.toLowerCase().includes(cls.toLowerCase()) ? title
+             : [cls,title].filter(Boolean).join(' \u2014 ');
+  if(!what){ targetline.hidden=true; return; }
+  targetline.textContent='\u2192 typing into: '+what;
+  targetline.hidden=false;
+}
+
 async function ping(){
-  try{ await fetch('/health',{cache:'no-store'}); pill.classList.remove('off'); }
-  catch(e){ pill.classList.add('off'); }
+  try{
+    const r=await fetch('/health',{cache:'no-store'});
+    const j=await r.json().catch(()=>({}));
+    pill.classList.remove('off');
+    setTarget(j.into,j.title);
+  }
+  catch(e){ pill.classList.add('off'); setTarget(null); }
 }
 ping(); setInterval(ping,3000);
 window.addEventListener('load',()=>{
