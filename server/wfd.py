@@ -71,6 +71,27 @@ def sh(*args):
     return subprocess.run(args, capture_output=True, text=True, timeout=10)
 
 
+FOCUS_CACHE = {"t": 0.0, "cls": "", "title": ""}
+
+
+def active_window_info():
+    """(class, title) of the focused window, cached 2s — /health polls at
+    3s per client must not spawn xdotool/xprop pairs in a tight loop."""
+    now = time.time()
+    if now - FOCUS_CACHE["t"] < 2.0:
+        return FOCUS_CACHE["cls"], FOCUS_CACHE["title"]
+    cls = active_window_class()
+    title = ""
+    try:
+        title = sh("xdotool", "getactivewindow", "getwindowname").stdout.strip()
+    except Exception:
+        pass
+    FOCUS_CACHE["t"] = now
+    FOCUS_CACHE["cls"] = cls
+    FOCUS_CACHE["title"] = title
+    return cls, title
+
+
 def active_window_class():
     try:
         wid = sh("xdotool", "getactivewindow").stdout.strip()
@@ -231,7 +252,9 @@ class Handler(BaseHTTPRequestHandler):
     def do_GET(self):
         p = self.path.split("?")[0]
         if p == "/health":
-            return self._reply(200, b"ok")
+            cls, title = active_window_info()
+            out = json.dumps({"ok": True, "into": cls, "title": title}).encode()
+            return self._reply(200, out, "application/json")
         # localhost-only pairing info (for `wrap` CLI + USB-bridged auto-pair).
         # Proxied requests (cloudflared etc.) also arrive from 127.0.0.1 but carry
         # forwarding headers — treat them as remote or the key leaks to the tunnel.
