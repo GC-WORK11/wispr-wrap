@@ -45,14 +45,15 @@
 <body>
   <div class="card">
     <h1>wispr wrap</h1>
-    <div class="sub">pair with laptop</div>
+    <div class="sub">one code, both devices — then this page can type over there</div>
     <input id="addr" placeholder="laptop address — 10.0.0.2:8741" inputmode="url" autocapitalize="none" autocorrect="off" autocomplete="off">
-    <input id="code" class="code" placeholder="CODE" maxlength="8" autocapitalize="characters" autocorrect="off" autocomplete="off">
+    <input id="code" class="code" placeholder="· · · · · · · ·" maxlength="8" autocapitalize="characters" autocorrect="off" autocomplete="off">
     <button id="go">connect</button>
     <div class="err" id="err"></div>
-    <div class="hint">address + code are printed by <code>wrap start</code><br>
-      usb cable? run <code>wrap bridge</code> — the app then pairs itself<br>
-      or scan the qr with your camera app instead</div>
+    <div class="hint">the code is on your laptop screen right now — <code>wrap start</code> printed it<br>
+      scan the qr with your camera — fastest<br>
+      or type the address + code by hand<br>
+      usb cable? run <code>wrap bridge</code> — the app then pairs itself</div>
   </div>
 <script>
 const err=document.getElementById('err'), addr=document.getElementById('addr'),
@@ -60,9 +61,11 @@ const err=document.getElementById('err'), addr=document.getElementById('addr'),
 const bad=m=>{ err.textContent=m; };
 
 function finish(url,key){
-  err.textContent='paired';
-  try{ window.WF && window.WF.pairOk(url,key); }
-  catch(e){ location.href=url+'?k='+encodeURIComponent(key); }
+  err.textContent='paired — from now on, this page types over there';
+  setTimeout(()=>{
+    if(window.WF && window.WF.pairOk){ window.WF.pairOk(url,key); }
+    else location.href=url+'?k='+encodeURIComponent(key);
+  },900);
 }
 
 document.getElementById('go').onclick=async()=>{
@@ -76,8 +79,8 @@ document.getElementById('go').onclick=async()=>{
     const j=await r.json().catch(()=>({}));
     if(r.ok&&j.key) return finish(a,j.key);
     bad(r.status===429?'slow down — one try a second':
-        r.status===403?'wrong code — see wrap start output':'not a wrap daemon ('+r.status+')');
-  }catch(e){ bad('cannot reach '+a.replace(/\/$/,'')); }
+        r.status===403?'wrong code — see wrap start output':'that address answered, but it isn\'t wrap — check the numbers against what wrap start printed');
+  }catch(e){ bad('nothing answers there — same wifi? or usb: wrap bridge'); }
 };
 code.addEventListener('keydown',e=>{ if(e.key==='Enter')document.getElementById('go').click(); });
 addr.focus();
