@@ -20,15 +20,21 @@ pair_card() {
     python3 - "$info" "$ROOT/server/qrprint.py" <<'PY'
 import json, sys, subprocess
 i = json.loads(sys.argv[1])
-link = f"http://{i['ip']}:{i['port']}/?k={i['key']}"
-subprocess.run([sys.executable, sys.argv[2], link])
+link = f"http://{i['ip']}:{i['port']}"
 print()
-print(f"  scan with your phone camera — composer opens paired")
-print(f"  or open on phone:  {link}")
-alts = [a for a in i.get('ips', []) if a != i['ip']]
-for a in alts:
-    print(f"  other interface:   http://{a}:{i['port']}/?k={i['key']}")
-print(f"  app/manual:        address {i['ip']}:{i['port']}   code {i['code']}")
+print("  \u2733 wispr wrap — listening")
+print()
+print("  scan this with your phone:")
+print()
+sys.stdout.flush()
+subprocess.run([sys.executable, sys.argv[2], link + "/?k=" + i['key']])
+print()
+print(f"  or open  {link}  and enter the code:  {i['code']}")
+print()
+print("  ── while this runs ──────────────────────────────")
+print("  every send from the phone types wherever your cursor is.")
+print("  stop with ctrl-c. nothing leaves these two devices.")
+print()
 PY
 }
 
@@ -106,6 +112,9 @@ tunnel)
     echo "tunnel: $TURL"
     qr "$TURL/?k=$(key)"
     echo "  scan with your phone camera — works from anywhere"
+    echo ""
+    echo "  tunnel mode: sends cross the internet through cloudflared."
+    echo "  the pairing code is the only lock on that door — keep it unshared."
     ;;
 open)
     adb shell am start -n com.wf.composer/.MainActivity
